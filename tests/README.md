@@ -8,7 +8,7 @@ Use Tuya API Explorer to switch one linked bulb off and back on, then confirm th
 
 ### Setup
 
-Use a BARDI 12W RGBWW bulb linked from Smart Life to the Tuya cloud project. Select the Western America data center and the linked bulb's device ID in API Explorer.
+Use a BARDI 12W RGBWW bulb linked from Smart Life to the Tuya cloud project in Western America. The [Tuya setup walkthrough](../docs/tuya-setup.md) has the portal links, project settings, and exact API Explorer steps.
 
 | Check | Expected result | Actual result |
 | --- | --- | --- |
