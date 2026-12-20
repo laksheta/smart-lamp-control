@@ -8,7 +8,7 @@ The goal is to turn on a BARDI 12W RGBWW smart bulb when an ESP32 detects motion
 
 ## Status
 
-**Prototype.** The bulb was linked in Tuya's Western America data center. API Explorer reported it was on, and the bulb turned off after an off command. TinyTuya discovered the bulb over Wi-Fi. Direct LAN control and the ESP32 motion trigger are pending.
+**Prototype.** Tuya API Explorer read the bulb's status and switched it off. TinyTuya also read the power state directly over Wi-Fi. Switching over the LAN and triggering the bulb from the ESP32 are pending.
 
 ## Project files
 
