@@ -14,3 +14,8 @@ tinytuya.json
 devices.json
 snapshot.json
 tuya-raw.json
+
+# Local Python environments and generated files
+.venv/
+__pycache__/
+*.pyc
