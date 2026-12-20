@@ -12,4 +12,5 @@ The goal is to turn on a BARDI 12W RGBWW smart bulb when an ESP32 detects motion
 
 ## Project files
 
+- [Tuya setup and API Explorer walkthrough](docs/tuya-setup.md)
 - [Cloud, LAN, and motion-trigger validation](tests/README.md)
