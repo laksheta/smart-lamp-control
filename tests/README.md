@@ -30,6 +30,20 @@ Test setup on 2026-12-20 used TinyTuya 1.21.2 on Windows with the computer and B
 | Switch the bulb off and back on over the LAN. | The reported power state matches the physical bulb after each command. | Passed on 2026-12-21. The off command and readback returned `false`. The on command and a separate readback returned `true`. The user confirmed the bulb switched successfully. |
 | Repeat the status and power check with Internet access disconnected and the local Wi-Fi network active. | The bulb still responds and its reported state matches the physical state. | Pending. |
 
+## Windows desktop app
+
+Run the automated adapter tests from the repository root.
+
+```cmd
+py -m unittest discover -s app -v
+```
+
+| Check | Result |
+| --- | --- |
+| Export parsing, power command mapping and readback, brightness mapping, and offline errors | Seven automated tests passed using a simulated bulb. |
+| Open an export, switch off and on, apply white brightness, and recover via Refresh after an offline error | Passed in a scripted Windows GUI check with a simulated lamp connection. |
+| Start the app with the actual TinyTuya export, refresh, switch off and on, and change white brightness | Pending live confirmation. The bulb did not respond at its saved LAN address during the GUI check. |
+
 ## ESP32 motion trigger
 
 Start with the bulb off and the ESP32 motion detector running. Observe the lamp during a 30-second no-motion check, then walk through the monitored area once and record the detector event, command result, and observed lamp state.
