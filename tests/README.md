@@ -21,12 +21,13 @@ The status read was a Tuya cloud API check. The off result was a physical observ
 
 ## Direct LAN control
 
-Run the checks from a computer on the same Wi-Fi network as the bulb. Confirm the target bulb before issuing a power command, since a scan can return more than one device.
+Test setup on 2026-12-20 used TinyTuya 1.21.2 on Windows with the computer and BARDI bulb on the same local network. Confirm the target bulb before issuing a power command, since more than one bulb can appear in the export. Use the [TinyTuya LAN commands](../docs/tuya-setup.md#test-power-over-the-lan).
 
 | Check | Expected result | Actual result |
 | --- | --- | --- |
-| Scan the LAN with TinyTuya. | The target bulb appears in the scan. | The earlier scan detected the BARDI bulb and reported Tuya protocol 3.5. |
-| Read the bulb's status and switch it off and back on over the LAN. | The reported power state matches the physical bulb after each command. | Pending. The earlier TinyTuya setup encountered Tuya error `1106` during cloud device lookup. |
+| Run the TinyTuya wizard for Western America and poll the LAN. | The target bulb appears in the scan and reports its status. | Passed. The wizard discovered the BARDI bulb and showed it was on. |
+| Read power on DPS `20` from the Windows computer. | The bulb replies over the LAN with a Boolean power value. | Passed. An independent TinyTuya CLI check using protocol 3.5 returned `true`. |
+| Switch the bulb off and back on over the LAN. | The reported power state matches the physical bulb after each command. | Pending. |
 | Repeat the status and power check with Internet access disconnected and the local Wi-Fi network active. | The bulb still responds and its reported state matches the physical state. | Pending. |
 
 ## ESP32 motion trigger
