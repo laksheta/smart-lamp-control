@@ -59,3 +59,22 @@ The off command turned the physical bulb off during the original session. See th
 ## Reuse the project for TinyTuya
 
 For the LAN test, use the same working cloud project to obtain the bulb's local key. Open **Overview → Authorization Key** for that project's Access ID and Access Secret. In TinyTuya's setup wizard, select `us` for Western America and use the Device ID from **All Devices**. The earlier wizard setup was saved with `sg`. Keep the generated `devices.json` and `tinytuya.json` local. [TinyTuya setup guide](https://pypi.org/project/tinytuya/1.21.2/)
+
+## Test power over the LAN
+
+Run these commands from the folder containing the wizard's `devices.json`. Use the name of the bulb that returned a live status in the wizard. The BARDI Light Bulb 12W RGBWW tested here uses Tuya protocol 3.5 and data point (DPS) `20` for power.
+
+```cmd
+py -m tinytuya get --name "BARDI Light Bulb 12W RGBWW" --version 3.5 --dps 20
+```
+
+The status command returned `true` while the bulb was on. To verify switching, run the commands below and check that the bulb goes dark with a `false` readback, then lights up with a `true` readback.
+
+```cmd
+py -m tinytuya off --name "BARDI Light Bulb 12W RGBWW" --version 3.5 --dps 20
+py -m tinytuya get --name "BARDI Light Bulb 12W RGBWW" --version 3.5 --dps 20
+py -m tinytuya on --name "BARDI Light Bulb 12W RGBWW" --version 3.5 --dps 20
+py -m tinytuya get --name "BARDI Light Bulb 12W RGBWW" --version 3.5 --dps 20
+```
+
+See the [LAN test results](../tests/README.md#direct-lan-control).
