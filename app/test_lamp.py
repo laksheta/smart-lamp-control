@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from lamp import LampError, LanLamp, load_lamps
+from lamp import ColorSetting, LampError, LanLamp, load_lamps
 
 
 def exported_bulb():
@@ -18,13 +18,14 @@ def exported_bulb():
             "20": {"code": "switch_led"},
             "21": {"code": "work_mode", "values": {"range": ["white", "colour"]}},
             "22": {"code": "bright_value_v2", "values": {"min": 10, "max": 1000, "step": 1}},
+            "23": {"code": "temp_value_v2", "values": {"min": 0, "max": 1000, "step": 1}},
             "24": {"code": "colour_data_v2"},
         },
     }
 
 
-def response(on, mode="white", level=100, color="000003e803e8"):
-    return {"dps": {"20": on, "21": mode, "22": level, "24": color}}
+def response(on, mode="white", level=100, temperature=0, color="000003e803e8"):
+    return {"dps": {"20": on, "21": mode, "22": level, "23": temperature, "24": color}}
 
 
 class LampTests(unittest.TestCase):
@@ -104,6 +105,34 @@ class LampTests(unittest.TestCase):
         status = self.lamp.set_white()
         self.assertEqual((status.mode, status.brightness), ("white", 220))
         self.device.set_value.assert_called_once_with("21", "white")
+
+    def test_white_temperature_does_not_overwrite_brightness(self):
+        self.device.status.side_effect = [response(True, level=103), response(True, level=103, temperature=750)]
+        self.device.set_multiple_values.return_value = {}
+        status = self.lamp.set_white(temperature=75)
+        self.assertEqual((status.temperature, status.brightness), (750, 103))
+        self.device.set_multiple_values.assert_called_once_with({"21": "white", "23": 750})
+        self.assertEqual(self.bulb.temperature.percent(0), 0)
+
+    def test_white_rejects_an_unconfirmed_temperature(self):
+        self.device.status.return_value = response(True, temperature=500)
+        self.device.set_multiple_values.return_value = {}
+        with self.assertRaisesRegex(LampError, "white settings"):
+            self.lamp.set_white(temperature=100)
+
+    def test_hsv_exposes_independent_hue_saturation_and_brightness(self):
+        color = ColorSetting(210, 600, 320)
+        value = "00d202580140"
+        self.device.status.side_effect = [response(True), response(True, mode="colour", color=value)]
+        self.device.set_multiple_values.return_value = {}
+        self.assertEqual(self.lamp.set_hsv(color).hsv, color)
+        self.device.set_multiple_values.assert_called_once_with({"21": "colour", "24": value})
+
+    def test_read_includes_saved_color_in_white_mode(self):
+        self.device.status.return_value = response(True, color="00d202580140")
+        status = self.lamp.read()
+        self.assertIsNone(status.color)
+        self.assertEqual(status.hsv, ColorSetting(210, 600, 320))
 
     def test_offline_message_does_not_use_raw_device_error(self):
         self.device.status.return_value = {"Error": "raw message with private data", "Err": "905"}
