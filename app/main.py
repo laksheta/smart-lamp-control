@@ -5,22 +5,18 @@ from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Thread
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import colorchooser, filedialog, ttk
 
 from lamp import LampError, LanLamp, load_lamps
 
 
-PAPER = "#f3f3ed"
+PAPER = "#f4f4f5"
 WHITE = "#ffffff"
-INK = "#172822"
-MUTED = "#53645d"
-LINE = "#dce3dc"
-SIDEBAR = "#132b24"
-SIDEBAR_TEXT = "#b7cec2"
-GREEN = "#1d5d49"
-PALE_GREEN = "#e6efe9"
-AMBER = "#e4aa48"
-PALE_AMBER = "#fff1d7"
+INK = "#202127"
+MUTED = "#62636d"
+LINE = "#dddddf"
+BUTTON = "#ebebee"
+FOCUS = "#5376bd"
 
 
 def label(parent, text, *, background=PAPER, color=INK, size=11, bold=False, **options):
@@ -30,17 +26,21 @@ def label(parent, text, *, background=PAPER, color=INK, size=11, bold=False, **o
     )
 
 
-def button(parent, text, command, *, primary=False, sidebar=False):
-    background = GREEN if primary else "#28483d" if sidebar else PALE_GREEN
-    foreground = WHITE if primary or sidebar else INK
+def button(parent, text, command, *, primary=False):
+    background = INK if primary else BUTTON
+    foreground = WHITE if primary else INK
     return tk.Button(
         parent, text=text, command=command, bg=background, fg=foreground,
-        activebackground="#36785f" if primary or sidebar else "#d6e7dc",
-        activeforeground=foreground, disabledforeground="#7e8b84",
+        activebackground="#383a43" if primary else "#dddddf",
+        activeforeground=foreground, disabledforeground="#898a92",
         font=("Segoe UI", 10, "bold"), relief="flat", borderwidth=0,
-        padx=14, pady=7, cursor="hand2", highlightthickness=1,
-        highlightbackground=background, highlightcolor=AMBER,
+        padx=14, pady=6, cursor="hand2", highlightthickness=1,
+        highlightbackground=background, highlightcolor=FOCUS,
     )
+
+
+def rgb_hex(rgb):
+    return "#{:02x}{:02x}{:02x}".format(*rgb)
 
 
 class LampWindow:
@@ -52,107 +52,99 @@ class LampWindow:
         self.busy = False
         self.results = SimpleQueue()
         self.level = tk.IntVar(root, value=50)
-        self.last_checked = None
 
         root.title("Smart Lamp Control")
-        root.geometry("950x610")
-        root.minsize(800, 580)
+        root.geometry("710x480")
+        root.minsize(630, 455)
         root.configure(bg=PAPER)
-        root.columnconfigure(1, weight=1)
-        root.rowconfigure(0, weight=1)
         style = ttk.Style(root)
-        style.configure("Lamp.TCombobox", padding=6)
-        self._build_sidebar()
+        style.configure("Lamp.TCombobox", padding=5)
         self._build_dashboard()
         root.bind("<F5>", lambda event: self.refresh())
         root.after_idle(self.reload_devices)
 
-    def _build_sidebar(self):
-        sidebar = tk.Frame(self.root, bg=SIDEBAR, width=280)
-        sidebar.grid(row=0, column=0, sticky="ns")
-        sidebar.pack_propagate(False)
-        label(sidebar, "Smart Lamp\nControl", background=SIDEBAR, color=WHITE,
-              size=24, bold=True).pack(fill="x", padx=24, pady=(34, 8))
-        label(sidebar, "Local Wi-Fi control", background=SIDEBAR, color=SIDEBAR_TEXT).pack(
-            fill="x", padx=25, pady=(0, 29))
-        tk.Frame(sidebar, bg="#355348", height=1).pack(fill="x", padx=25)
+    def _build_dashboard(self):
+        main = tk.Frame(self.root, bg=PAPER, padx=29, pady=23)
+        main.pack(fill="both", expand=True)
+        main.columnconfigure(0, weight=1)
 
-        label(sidebar, "Bulb", background=SIDEBAR, color=WHITE, bold=True).pack(
-            fill="x", padx=25, pady=(23, 7))
-        self.device = ttk.Combobox(sidebar, state="disabled", style="Lamp.TCombobox",
-                                   font=("Segoe UI", 10), width=24)
-        self.device.pack(fill="x", padx=25)
+        heading = tk.Frame(main, bg=PAPER)
+        heading.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        heading.columnconfigure(0, weight=1)
+        label(heading, "Smart Lamp Control", size=24, bold=True).grid(row=0, column=0, sticky="w")
+        self.refresh_button = button(heading, "Refresh", self.refresh)
+        self.refresh_button.grid(row=0, column=1, sticky="e", padx=(0, 7))
+        self.setup_button = tk.Menubutton(
+            heading, text="Setup ▾", bg=BUTTON, fg=INK, relief="flat", borderwidth=0,
+            font=("Segoe UI", 10, "bold"), padx=14, pady=6, takefocus=True,
+            highlightthickness=1, highlightbackground=BUTTON, highlightcolor=FOCUS,
+            activebackground=LINE, activeforeground=INK, disabledforeground="#898a92",
+        )
+        self.setup_button.grid(row=0, column=2, sticky="e")
+        self.setup_menu = tk.Menu(self.setup_button, tearoff=False)
+        self.setup_menu.add_command(label="devices.json", state="disabled")
+        self.setup_menu.add_separator()
+        self.setup_menu.add_command(label="Open device file…", command=self.open_devices)
+        self.setup_menu.add_command(label="Reload devices", command=self.reload_devices)
+        self.setup_button.configure(menu=self.setup_menu)
+
+        device_row = tk.Frame(main, bg=PAPER)
+        device_row.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        device_row.columnconfigure(1, weight=1)
+        label(device_row, "Bulb", color=MUTED, bold=True).grid(row=0, column=0, padx=(0, 14))
+        self.device = ttk.Combobox(device_row, state="disabled", style="Lamp.TCombobox",
+                                   font=("Segoe UI", 10))
+        self.device.grid(row=0, column=1, sticky="ew")
         self.device.bind("<<ComboboxSelected>>", lambda event: self.refresh())
 
-        label(sidebar, "TinyTuya export", background=SIDEBAR, color=WHITE, bold=True).pack(
-            fill="x", padx=25, pady=(30, 5))
-        self.file_label = label(sidebar, "devices.json", background=SIDEBAR,
-                                color=SIDEBAR_TEXT, size=10, wraplength=225)
-        self.file_label.pack(fill="x", padx=25, pady=(0, 11))
-        self.open_button = button(sidebar, "Open device file…", self.open_devices, sidebar=True)
-        self.open_button.pack(fill="x", padx=25, pady=(0, 7))
-        self.reload_button = button(sidebar, "Reload devices", self.reload_devices, sidebar=True)
-        self.reload_button.pack(fill="x", padx=25)
+        panel = tk.Frame(main, bg=WHITE, padx=19, pady=11, highlightbackground=LINE, highlightthickness=1)
+        panel.grid(row=2, column=0, sticky="ew", pady=(0, 11))
+        panel.columnconfigure(0, weight=1)
 
-    def _build_dashboard(self):
-        main = tk.Frame(self.root, bg=PAPER, padx=30, pady=24)
-        main.grid(row=0, column=1, sticky="nsew")
-        main.columnconfigure(0, weight=1)
-        heading = tk.Frame(main, bg=PAPER)
-        heading.grid(row=0, column=0, sticky="ew", pady=(0, 15))
-        heading.columnconfigure(0, weight=1)
-        label(heading, "Lamp controls", size=24, bold=True).grid(row=0, column=0, sticky="w")
-        self.refresh_button = button(heading, "Refresh", self.refresh)
-        self.refresh_button.grid(row=0, column=1, sticky="e")
-
-        power = tk.Frame(main, bg=WHITE, padx=20, pady=18, highlightbackground=LINE,
-                         highlightthickness=1)
-        power.grid(row=1, column=0, sticky="ew", pady=(0, 13))
+        power = tk.Frame(panel, bg=WHITE)
+        power.grid(row=0, column=0, sticky="ew", pady=(0, 11))
         power.columnconfigure(0, weight=1)
-        label(power, "Power", background=WHITE, color=MUTED, bold=True).grid(
-            row=0, column=0, sticky="w")
-        self.power_label = label(power, "Unknown", background=WHITE, size=32, bold=True)
+        label(power, "Power", background=WHITE, color=MUTED, size=10).grid(row=0, column=0, sticky="w")
+        self.power_label = label(power, "Unknown", background=WHITE, size=22, bold=True)
         self.power_label.grid(row=1, column=0, sticky="w")
-        self.mode_label = label(power, "Mode unavailable", background=WHITE, color=MUTED)
-        self.mode_label.grid(row=2, column=0, sticky="w", pady=(1, 11))
-        self.icon = tk.Canvas(power, width=77, height=77, bg=WHITE, highlightthickness=0)
-        self.icon.grid(row=0, column=1, rowspan=3, sticky="ne")
-        self.icon.create_oval(3, 3, 73, 73, fill=PALE_GREEN, outline="", tags="disc")
-        self.icon.create_arc(21, 22, 55, 56, start=115, extent=310, style="arc",
-                             width=3, outline=MUTED, tags="symbol")
-        self.icon.create_line(38, 18, 38, 38, fill=MUTED, width=3,
-                              capstyle="round", tags="stem")
+        self.power_button = button(power, "Turn on", self.toggle_power, primary=True)
+        self.power_button.grid(row=0, column=1, rowspan=2, sticky="e")
+        tk.Frame(panel, bg=LINE, height=1).grid(row=1, column=0, sticky="ew")
 
-        controls = tk.Frame(power, bg=WHITE)
-        controls.grid(row=3, column=0, columnspan=2, sticky="ew")
-        controls.columnconfigure((0, 1), weight=1, uniform="controls")
-        self.on_button = button(controls, "Turn on", lambda: self.change_power(True), primary=True)
-        self.on_button.grid(row=0, column=0, sticky="ew", padx=(0, 5))
-        self.off_button = button(controls, "Turn off", lambda: self.change_power(False))
-        self.off_button.grid(row=0, column=1, sticky="ew", padx=(5, 0))
+        light = tk.Frame(panel, bg=WHITE)
+        light.grid(row=2, column=0, sticky="ew", pady=11)
+        light.columnconfigure(0, weight=1)
+        label(light, "Light color", background=WHITE, bold=True).grid(row=0, column=0, sticky="w")
+        self.swatch = tk.Canvas(light, width=19, height=19, bg=WHITE, highlightthickness=0)
+        self.swatch.create_oval(2, 2, 17, 17, fill=BUTTON, outline=LINE, tags="color")
+        self.swatch.grid(row=1, column=0, sticky="w")
+        self.color_label = label(light, "—", background=WHITE, color=MUTED, size=10)
+        self.color_label.grid(row=1, column=0, sticky="w", padx=(24, 0))
+        self.white_button = button(light, "White", self.choose_white)
+        self.white_button.grid(row=0, column=1, rowspan=2, sticky="e", padx=(0, 7))
+        self.color_button = button(light, "Choose color…", self.choose_color)
+        self.color_button.grid(row=0, column=2, rowspan=2, sticky="e")
+        tk.Frame(panel, bg=LINE, height=1).grid(row=3, column=0, sticky="ew")
 
-        brightness = tk.Frame(main, bg=WHITE, padx=20, pady=15, highlightbackground=LINE,
-                              highlightthickness=1)
-        brightness.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        brightness = tk.Frame(panel, bg=WHITE)
+        brightness.grid(row=4, column=0, sticky="ew", pady=(11, 2))
         brightness.columnconfigure(0, weight=1)
         label(brightness, "White brightness", background=WHITE, bold=True).grid(
             row=0, column=0, sticky="w")
-        self.level_label = label(brightness, "—", background=WHITE, size=15, bold=True)
-        self.level_label.grid(row=0, column=1, sticky="e")
+        self.level_label = label(brightness, "—", background=WHITE, color=MUTED, size=10)
+        self.level_label.grid(row=0, column=1, sticky="e", padx=(9, 0))
         self.slider = tk.Scale(
             brightness, orient="horizontal", from_=1, to=100, resolution=1, showvalue=False,
             variable=self.level, command=self._slider_changed, bg=WHITE, fg=INK,
-            activebackground=GREEN, troughcolor=PALE_GREEN, highlightthickness=0,
-            borderwidth=0, sliderrelief="flat", sliderlength=20,
+            activebackground=INK, troughcolor=BUTTON, highlightbackground=WHITE,
+            highlightcolor=FOCUS, highlightthickness=1, borderwidth=0, sliderrelief="raised",
+            sliderlength=16, width=9,
         )
-        self.slider.grid(row=1, column=0, sticky="ew", padx=(0, 13), pady=(10, 0))
+        self.slider.grid(row=1, column=0, sticky="ew", padx=(0, 13))
         self.apply_button = button(brightness, "Apply", self.change_brightness)
-        self.apply_button.grid(row=1, column=1, sticky="e", pady=(9, 0))
-        self.brightness_hint = label(brightness, "Available while the bulb is on in white mode.",
-                                     background=WHITE, color=MUTED, size=9)
-        self.brightness_hint.grid(row=2, column=0, columnspan=2, sticky="w", pady=(7, 0))
+        self.apply_button.grid(row=1, column=1, sticky="e")
 
-        self.feedback = label(main, "Loading devices…", color=MUTED, size=10, wraplength=490)
+        self.feedback = label(main, "Loading devices…", color=MUTED, size=10, wraplength=560)
         self.feedback.grid(row=3, column=0, sticky="ew")
 
     def _selected(self):
@@ -172,9 +164,8 @@ class LampWindow:
         if self.busy:
             return
         previous = self._selected()
-        self.file_label.configure(text=self.path.name)
+        self.setup_menu.entryconfigure(0, label=self.path.name)
         self.status = None
-        self.last_checked = None
         try:
             self.lamps = load_lamps(self.path)
         except LampError as error:
@@ -195,8 +186,29 @@ class LampWindow:
     def refresh(self):
         self._start("Reading lamp status…", lambda lamp: lamp.read())
 
-    def change_power(self, on):
-        self._start("Switching the bulb…", lambda lamp: lamp.set_power(on))
+    def toggle_power(self):
+        if self.status is not None:
+            on = not self.status.on
+            self._start("Switching the bulb…", lambda lamp: lamp.set_power(on))
+
+    def choose_white(self):
+        self._start("Restoring white light…", lambda lamp: lamp.set_white())
+
+    def choose_color(self):
+        if self.busy or not self.status or not self.status.on:
+            return
+        color = self.status.color
+        selected, _ = colorchooser.askcolor(
+            color=rgb_hex(color) if color is not None else "#527dce",
+            parent=self.root, title="Choose lamp color",
+        )
+        if selected is None:
+            return
+        rgb = tuple(round(channel) for channel in selected)
+        if not any(rgb):
+            self._render("Choose a visible color, or use Turn off to darken the bulb.", failed=True)
+            return
+        self._start("Changing the light color…", lambda lamp: lamp.set_color(rgb))
 
     def change_brightness(self):
         percent = self.level.get()
@@ -234,8 +246,8 @@ class LampWindow:
             return
         if config.brightness and self.status.brightness is not None:
             self.level.set(config.brightness.percent(self.status.brightness))
-        self.last_checked = datetime.now().strftime("%H:%M:%S")
-        self._render(f"Status confirmed over Wi-Fi at {self.last_checked}.")
+        checked_at = datetime.now().strftime("%H:%M:%S")
+        self._render(f"Confirmed over Wi-Fi at {checked_at}")
 
     def _brightness_available(self):
         config = self._selected()
@@ -259,16 +271,23 @@ class LampWindow:
         lamp_on = known and self.status.on
         self.power_label.configure(text="On" if lamp_on else "Off" if known else "Unknown")
         mode = self.status.mode if known else None
-        self.mode_label.configure(text=f"Mode: {mode.capitalize()}" if mode else "Mode unavailable")
-        self.icon.itemconfigure("disc", fill=PALE_AMBER if lamp_on else PALE_GREEN)
-        self.icon.itemconfigure("symbol", outline="#82551d" if lamp_on else MUTED)
-        self.icon.itemconfigure("stem", fill="#82551d" if lamp_on else MUTED)
+        rgb = self.status.color if known else None
+        swatch = rgb_hex(rgb) if rgb is not None else WHITE if mode == "white" else BUTTON
+        self.swatch.itemconfigure("color", fill=swatch)
+        color_text = swatch.upper() if rgb is not None else {
+            "white": "White", "colour": "Color", "scene": "Scene", "music": "Music",
+        }.get(mode, "—")
+        self.color_label.configure(text=color_text)
         self.device.configure(state="readonly" if available else "disabled")
-        self.open_button.configure(state="disabled" if self.busy else "normal")
-        self.reload_button.configure(state="disabled" if self.busy else "normal")
+        self.setup_button.configure(state="disabled" if self.busy else "normal")
         self.refresh_button.configure(state="normal" if available else "disabled")
-        self.on_button.configure(state="normal" if available and known and not lamp_on else "disabled")
-        self.off_button.configure(state="normal" if available and lamp_on else "disabled")
+        self.power_button.configure(
+            text="Turn off" if lamp_on else "Turn on",
+            state="normal" if available and known else "disabled",
+        )
+        color_available = available and lamp_on and config.color_point
+        self.color_button.configure(state="normal" if color_available else "disabled")
+        self.white_button.configure(state="normal" if color_available and mode != "white" else "disabled")
         level_available = self._brightness_available()
         if level_available:
             limits = config.brightness
