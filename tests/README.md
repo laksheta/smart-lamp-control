@@ -40,10 +40,10 @@ py -m unittest discover -s app -v
 
 | Check | Result |
 | --- | --- |
-| Export parsing, power and brightness readback, RGB color encoding, and error handling | Eleven automated tests passed with simulated device replies. |
-| Cancel the color picker, choose a color, return to white, apply white brightness, toggle power, and show a connection error | Passed in a scripted Windows GUI check with a simulated lamp connection. |
-| Launch with the actual export, choose a dim blue, and return to white | Passed over the LAN. The BARDI bulb reported color mode and a blue value, then reported white mode at its original brightness. |
-| Switch power and adjust white brightness from the desktop app on the physical bulb | Pending. Power switching was verified separately with the TinyTuya CLI. |
+| Export parsing, power and light readback, HSV encoding, and error handling | Fifteen automated tests passed with simulated device replies. |
+| Move the spectrum tracks and switch editor tabs before selecting Apply | Passed with a simulated lamp. Moving the controls updated the preview without sending commands. Power, white controls, color controls, and connection errors also passed in the scripted Windows GUI check. |
+| Adjust white temperature and brightness, apply an independent hue, saturation, and color brightness, then return to white | Passed on 2026-12-21 over the LAN from the desktop app. The BARDI bulb reported the requested white and color settings. The original white settings and saved color were restored after the check. |
+| Switch power from the desktop app on the physical bulb | Pending. Power switching was verified separately with the TinyTuya CLI. |
 
 ## ESP32 motion trigger
 
