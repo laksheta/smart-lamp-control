@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from lamp import ColorSetting, LampError, LanLamp, load_lamps
+from preview import ColorPreview
 from spectrum import Spectrum, mix
 
 
@@ -133,10 +134,8 @@ class LampWindow:
         preview = tk.Frame(panel, bg=WHITE)
         preview.grid(row=0, column=0, sticky="n")
         label(preview, "Preview", color=MUTED, size=10, bold=True).pack(anchor="w", pady=(1, 8))
-        self.swatch = tk.Canvas(preview, width=162, height=156, bg=PAPER, highlightthickness=0)
+        self.swatch = ColorPreview(preview, PAPER)
         self.swatch.pack()
-        self.swatch.create_oval(27, 24, 135, 132, fill="#eeeeF3",
-                                outline="#ffffff", width=2, tags="color")
         self.lamp_state = label(preview, "Unknown", size=11, bold=True)
         self.lamp_state.pack(anchor="w", pady=(11, 6))
         self.power_button = button(preview, "Turn on", self.toggle_power, primary=True)
@@ -398,7 +397,7 @@ class LampWindow:
             self.spectrum_value.configure(text=f"{color.hue}°" if on else "—")
             self.sat_value.configure(text=f"{color.saturation / 10:g}%" if on else "—")
             self.level_value.configure(text=f"{color.brightness / 10:g}%" if on else "—")
-        self.swatch.itemconfigure("color", fill=preview if on else "#e3e4e9")
+        self.swatch.show(preview if on else "#e3e4e9")
         self.apply_button.configure(state="normal" if self._can_edit() and self._has_changes() else "disabled")
 
 
