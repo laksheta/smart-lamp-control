@@ -37,6 +37,7 @@ class LampConfig:
     power_point: str
     mode_point: str | None
     brightness: Brightness | None
+    color_point: str | None
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class LampStatus:
     on: bool
     mode: str | None
     brightness: int | None
+    color: tuple[int, int, int] | None = None
 
 
 def _lamp_config(entry: dict) -> LampConfig | None:
@@ -77,6 +79,11 @@ def _lamp_config(entry: dict) -> LampConfig | None:
     power = points.get("switch_led")
     mode = points.get("work_mode")
     level = points.get("bright_value_v2") or points.get("bright_value")
+    color = points.get("colour_data_v2")
+    modes = mode[1].get("range", []) if mode and isinstance(mode[1], dict) else []
+    color_point = None
+    if color and isinstance(modes, list) and "white" in modes and "colour" in modes:
+        color_point = color[0]
     if power is None:
         product = entry.get("product_name") or name
         if not isinstance(product, str) or product.casefold() != "bardi light bulb 12w rgbww":
@@ -94,7 +101,7 @@ def _lamp_config(entry: dict) -> LampConfig | None:
             if 0 < minimum < maximum and 0 < step <= maximum - minimum:
                 brightness = Brightness(level[0], minimum, maximum, step)
     return LampConfig(name.strip(), device_id, str(address), key, version, power[0],
-                      mode[0] if mode else None, brightness)
+                      mode[0] if mode else None, brightness, color_point)
 
 
 def load_lamps(path: Path) -> list[LampConfig]:
@@ -129,6 +136,18 @@ def _check_reply(reply: object) -> dict:
     return reply
 
 
+def _decode_color(value: object) -> tuple[int, int, int] | None:
+    if not isinstance(value, str) or len(value) != 12:
+        return None
+    from tinytuya import BulbDevice
+
+    try:
+        rgb = BulbDevice.hexvalue_to_rgb(value, "hsv16")
+    except ValueError:
+        return None
+    return rgb if all(0 <= channel <= 255 for channel in rgb) else None
+
+
 class LanLamp:
     def __init__(self, config: LampConfig):
         self.config = config
@@ -156,7 +175,8 @@ class LanLamp:
             type(level) is not int or not config.brightness.minimum <= level <= config.brightness.maximum
         ):
             level = None
-        return LampStatus(data[config.power_point], mode if isinstance(mode, str) else None, level)
+        color = _decode_color(data.get(config.color_point)) if mode == "colour" and config.color_point else None
+        return LampStatus(data[config.power_point], mode if isinstance(mode, str) else None, level, color)
 
     def read(self) -> LampStatus:
         with closing(self._connect()) as device:
@@ -183,4 +203,37 @@ class LanLamp:
             updated = self._status(device)
         if not updated.on or updated.mode != "white" or updated.brightness != level:
             raise LampError("The bulb did not confirm the requested brightness. Refresh to check its level.")
+        return updated
+
+    def set_color(self, rgb: tuple[int, int, int]) -> LampStatus:
+        if not self.config.mode_point or not self.config.color_point:
+            raise LampError("The selected bulb's export does not identify an RGB color control.")
+        if not any(rgb):
+            raise LampError("Choose a visible color, or use Turn off to darken the bulb.")
+        from tinytuya import BulbDevice
+
+        encoded = BulbDevice.rgb_to_hexvalue(*rgb, "hsv16")
+        expected = BulbDevice.hexvalue_to_rgb(encoded, "hsv16")
+        status = self._set_light_mode("colour", {self.config.color_point: encoded})
+        if status.color is None or any(abs(actual - target) > 3 for actual, target in zip(status.color, expected)):
+            raise LampError("The bulb did not report the requested color. Refresh to check its current state.")
+        return status
+
+    def set_white(self) -> LampStatus:
+        return self._set_light_mode("white", {})
+
+    def _set_light_mode(self, mode: str, values: dict) -> LampStatus:
+        mode_point = self.config.mode_point
+        if not mode_point:
+            raise LampError("The selected bulb's export does not identify a light mode control.")
+        with closing(self._connect()) as device:
+            if not self._status(device).on:
+                raise LampError("Turn the bulb on before changing its light mode.")
+            if values:
+                _check_reply(device.set_multiple_values({mode_point: mode, **values}))
+            else:
+                _check_reply(device.set_value(mode_point, mode))
+            updated = self._status(device)
+        if not updated.on or updated.mode != mode:
+            raise LampError("The bulb did not confirm the requested light mode. Refresh to check its state.")
         return updated
