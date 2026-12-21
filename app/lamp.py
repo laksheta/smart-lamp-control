@@ -1,5 +1,6 @@
 """Read a TinyTuya export and operate a bulb on the local network."""
 
+from colorsys import hsv_to_rgb
 from contextlib import closing
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address
@@ -12,19 +13,30 @@ class LampError(Exception):
 
 
 @dataclass(frozen=True)
-class Brightness:
+class LevelRange:
     point: str
     minimum: int
     maximum: int
     step: int
 
     def percent(self, value: int) -> int:
-        return max(1, round(100 * value / self.maximum))
+        return max(int(self.minimum > 0), round(100 * value / self.maximum))
 
     def raw(self, percent: int) -> int:
         last_step = (self.maximum - self.minimum) // self.step
         steps = round((percent * self.maximum / 100 - self.minimum) / self.step)
         return self.minimum + self.step * min(last_step, max(0, steps))
+
+
+@dataclass(frozen=True)
+class ColorSetting:
+    hue: int
+    saturation: int
+    brightness: int
+
+    def rgb(self) -> tuple[int, int, int]:
+        rgb = hsv_to_rgb(self.hue / 360, self.saturation / 1000, self.brightness / 1000)
+        return tuple(round(channel * 255) for channel in rgb)
 
 
 @dataclass(frozen=True)
@@ -36,7 +48,8 @@ class LampConfig:
     version: float
     power_point: str
     mode_point: str | None
-    brightness: Brightness | None
+    brightness: LevelRange | None
+    temperature: LevelRange | None
     color_point: str | None
 
 
@@ -45,7 +58,28 @@ class LampStatus:
     on: bool
     mode: str | None
     brightness: int | None
-    color: tuple[int, int, int] | None = None
+    temperature: int | None = None
+    hsv: ColorSetting | None = None
+
+    @property
+    def color(self) -> tuple[int, int, int] | None:
+        return self.hsv.rgb() if self.mode == "colour" and self.hsv is not None else None
+
+
+def _level_range(point: tuple | None, *, starts_at_zero: bool = False) -> LevelRange | None:
+    if point is None or not isinstance(point[1], dict):
+        return None
+    limits = point[1]
+    minimum = limits.get("min")
+    maximum = limits.get("max")
+    step = limits.get("step", 1)
+    if not all(type(value) is int for value in (minimum, maximum, step)):
+        return None
+    if not (minimum == 0 if starts_at_zero else minimum > 0):
+        return None
+    if not 0 < step <= maximum - minimum:
+        return None
+    return LevelRange(point[0], minimum, maximum, step)
 
 
 def _lamp_config(entry: dict) -> LampConfig | None:
@@ -79,6 +113,7 @@ def _lamp_config(entry: dict) -> LampConfig | None:
     power = points.get("switch_led")
     mode = points.get("work_mode")
     level = points.get("bright_value_v2") or points.get("bright_value")
+    temperature = points.get("temp_value_v2") or points.get("temp_value")
     color = points.get("colour_data_v2")
     modes = mode[1].get("range", []) if mode and isinstance(mode[1], dict) else []
     color_point = None
@@ -91,17 +126,9 @@ def _lamp_config(entry: dict) -> LampConfig | None:
         power = ("20", None)
         mode = mode or ("21", None)
 
-    brightness = None
-    if level and isinstance(level[1], dict):
-        limits = level[1]
-        minimum = limits.get("min")
-        maximum = limits.get("max")
-        step = limits.get("step", 1)
-        if all(type(value) is int for value in (minimum, maximum, step)):
-            if 0 < minimum < maximum and 0 < step <= maximum - minimum:
-                brightness = Brightness(level[0], minimum, maximum, step)
     return LampConfig(name.strip(), device_id, str(address), key, version, power[0],
-                      mode[0] if mode else None, brightness, color_point)
+                      mode[0] if mode else None, _level_range(level),
+                      _level_range(temperature, starts_at_zero=True), color_point)
 
 
 def load_lamps(path: Path) -> list[LampConfig]:
@@ -136,16 +163,25 @@ def _check_reply(reply: object) -> dict:
     return reply
 
 
-def _decode_color(value: object) -> tuple[int, int, int] | None:
+def _decode_color(value: object) -> ColorSetting | None:
     if not isinstance(value, str) or len(value) != 12:
         return None
     from tinytuya import BulbDevice
 
     try:
-        rgb = BulbDevice.hexvalue_to_rgb(value, "hsv16")
+        hue, saturation, brightness = BulbDevice.hexvalue_to_hsv(value, "hsv16")
     except ValueError:
         return None
-    return rgb if all(0 <= channel <= 255 for channel in rgb) else None
+    if not all(0 <= channel <= 1 for channel in (hue, saturation, brightness)):
+        return None
+    return ColorSetting(round(hue * 360) % 360, round(saturation * 1000), round(brightness * 1000))
+
+
+def _read_level(data: dict, level: LevelRange | None) -> int | None:
+    if level is None:
+        return None
+    value = data.get(level.point)
+    return value if type(value) is int and level.minimum <= value <= level.maximum else None
 
 
 class LanLamp:
@@ -170,13 +206,11 @@ class LanLamp:
         if not isinstance(data, dict) or type(data.get(config.power_point)) is not bool:
             raise LampError("The bulb replied without a power state. Check the selected device and refresh.")
         mode = data.get(config.mode_point)
-        level = data.get(config.brightness.point) if config.brightness else None
-        if config.brightness and (
-            type(level) is not int or not config.brightness.minimum <= level <= config.brightness.maximum
-        ):
-            level = None
-        color = _decode_color(data.get(config.color_point)) if mode == "colour" and config.color_point else None
-        return LampStatus(data[config.power_point], mode if isinstance(mode, str) else None, level, color)
+        color = _decode_color(data.get(config.color_point)) if config.color_point else None
+        return LampStatus(
+            data[config.power_point], mode if isinstance(mode, str) else None,
+            _read_level(data, config.brightness), _read_level(data, config.temperature), color,
+        )
 
     def read(self) -> LampStatus:
         with closing(self._connect()) as device:
@@ -206,21 +240,53 @@ class LanLamp:
         return updated
 
     def set_color(self, rgb: tuple[int, int, int]) -> LampStatus:
-        if not self.config.mode_point or not self.config.color_point:
-            raise LampError("The selected bulb's export does not identify an RGB color control.")
         if not any(rgb):
             raise LampError("Choose a visible color, or use Turn off to darken the bulb.")
         from tinytuya import BulbDevice
 
-        encoded = BulbDevice.rgb_to_hexvalue(*rgb, "hsv16")
-        expected = BulbDevice.hexvalue_to_rgb(encoded, "hsv16")
+        return self._set_encoded_color(BulbDevice.rgb_to_hexvalue(*rgb, "hsv16"))
+
+    def set_hsv(self, color: ColorSetting) -> LampStatus:
+        if not (0 <= color.hue < 360 and 0 <= color.saturation <= 1000 and 10 <= color.brightness <= 1000):
+            raise LampError("Choose a valid hue, saturation, and brightness.")
+        from tinytuya import BulbDevice
+
+        encoded = BulbDevice.hsv_to_hexvalue(
+            color.hue / 360, color.saturation / 1000, color.brightness / 1000, "hsv16",
+        )
+        return self._set_encoded_color(encoded)
+
+    def _set_encoded_color(self, encoded: str) -> LampStatus:
+        if not self.config.mode_point or not self.config.color_point:
+            raise LampError("The selected bulb's export does not identify an RGB color control.")
+        expected = _decode_color(encoded)
         status = self._set_light_mode("colour", {self.config.color_point: encoded})
-        if status.color is None or any(abs(actual - target) > 3 for actual, target in zip(status.color, expected)):
+        actual = status.hsv
+        if actual is None or expected is None:
+            raise LampError("The bulb did not report the requested color. Refresh to check its current state.")
+        hue_diff = abs(actual.hue - expected.hue)
+        if (expected.saturation > 0 and min(hue_diff, 360 - hue_diff) > 1
+                or abs(actual.saturation - expected.saturation) > 2
+                or abs(actual.brightness - expected.brightness) > 2):
             raise LampError("The bulb did not report the requested color. Refresh to check its current state.")
         return status
 
-    def set_white(self) -> LampStatus:
-        return self._set_light_mode("white", {})
+    def set_white(self, *, temperature: int | None = None, brightness: int | None = None) -> LampStatus:
+        values = {}
+        expected = {}
+        for name, percent in (("temperature", temperature), ("brightness", brightness)):
+            if percent is None:
+                continue
+            level = getattr(self.config, name)
+            if level is None:
+                raise LampError(f"The device export does not identify a white {name} control.")
+            value = level.raw(percent)
+            values[level.point] = value
+            expected[name] = value
+        status = self._set_light_mode("white", values)
+        if any(getattr(status, name) != value for name, value in expected.items()):
+            raise LampError("The bulb did not confirm the white settings. Refresh to check its state.")
+        return status
 
     def _set_light_mode(self, mode: str, values: dict) -> LampStatus:
         mode_point = self.config.mode_point
