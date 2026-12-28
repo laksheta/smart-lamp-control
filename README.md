@@ -29,3 +29,8 @@ If the bulb's IP address changes, poll local devices again in the TinyTuya wizar
 
 - [Tuya setup and API Explorer walkthrough](docs/tuya-setup.md)
 - [Cloud, LAN, and motion-trigger validation](tests/README.md)
+
+---
+
+**Created by** kl · [krishnalaksheta@gmail.com](mailto:krishnalaksheta@gmail.com)  
+**Generated with** AI: Codex (OpenAI)
