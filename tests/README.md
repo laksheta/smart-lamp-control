@@ -17,7 +17,7 @@ Use a BARDI 12W RGBWW bulb linked from Smart Life to the Tuya cloud project in W
 | Run **Get Device Status** again. | The request returns success and `switch_led` is `false`. | Pending. |
 | Send the same command with `value` set to `true`, then run **Get Device Status** again. | The bulb lights up and `switch_led` is `true`. | Pending. |
 
-The status read was a Tuya cloud API check. The off result was a physical observation reported by the user. The prior checks came from the [Smart Lamp Control Methods chat](https://chatgpt.com/c/6b2014b7-09b0-83ec-b937-c4a09d335f45) and were recorded here without rerunning them.
+The status read was a Tuya cloud API check. The off result was a physical observation reported by the user during the initial Tuya setup session and recorded here without rerunning it.
 
 ## Direct LAN control
 
