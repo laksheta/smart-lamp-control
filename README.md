@@ -33,4 +33,4 @@ If the bulb's IP address changes, poll local devices again in the TinyTuya wizar
 ---
 
 **Created by** kl · [krishnalaksheta@gmail.com](mailto:krishnalaksheta@gmail.com)  
-**Generated with** AI: Codex (OpenAI)
+**Generated with** AI: Codex (OpenAI), Gemini (Google)
